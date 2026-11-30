@@ -1,0 +1,174 @@
+openapi: 3.0.3
+info:
+  title: RAG Agent — сверка чеков с договорами
+  version: 0.2.0
+  description: >
+    Контракт между двумя разработчиками (Фаза 0, пункт 0.4).
+    Источник истины для HTTP-слоя; схемы синхронизированы с
+    src/models/domain.py и src/models/api.py.
+
+paths:
+  /health:
+    get:
+      summary: Проверка готовности сервиса
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+
+  /ingest:
+    post:
+      summary: Загрузить PDF договора и проиндексировать его
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: PDF-файл договора
+      responses:
+        '200':
+          description: Договор проиндексирован
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IngestResponse'
+        '422':
+          description: Файл не является читаемым PDF
+
+  /ask:
+    post:
+      summary: Загрузить чек и получить top-K похожих договоров
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: PDF-файл чека (текстовый или скан)
+                top_k:
+                  type: integer
+                  default: 3
+                  description: Сколько похожих договоров вернуть в отчёте
+      responses:
+        '200':
+          description: Отчёт с top-K похожими договорами
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+        '422':
+          description: Не удалось извлечь атрибуты чека (OCR/LLM не распознали поля)
+
+components:
+  schemas:
+    Invoice:
+      type: object
+      required: [invoice_number, inn, total_amount]
+      properties:
+        invoice_number:
+          type: string
+          description: Номер счёта
+        inn:
+          type: string
+          description: ИНН контрагента
+        total_amount:
+          type: number
+          exclusiveMinimum: 0
+          description: Сумма счёта, руб.
+
+    Match:
+      type: object
+      required:
+        - contract_number
+        - inn
+        - counterparty_name
+        - description
+        - source
+        - page
+        - score
+        - dense_score
+        - bm25_score
+      properties:
+        contract_number:
+          type: string
+          description: Номер договора
+        inn:
+          type: string
+          description: ИНН контрагента
+        counterparty_name:
+          type: string
+          description: Название компании
+        description:
+          type: string
+          description: Предмет договора
+        source:
+          type: string
+          description: Цитирование — путь к PDF договора
+        page:
+          type: integer
+          description: Цитирование — страница в PDF
+        score:
+          type: number
+          description: Итоговый score после RRF-слияния
+        dense_score:
+          type: number
+          description: Косинусная близость (1 - distance)
+        bm25_score:
+          type: number
+          description: Оценка лексической компоненты (ts_rank)
+
+    Report:
+      type: object
+      required: [invoice, matches, top_k, latency_ms]
+      properties:
+        invoice:
+          $ref: '#/components/schemas/Invoice'
+        matches:
+          type: array
+          items:
+            $ref: '#/components/schemas/Match'
+        top_k:
+          type: integer
+          default: 3
+        latency_ms:
+          type: number
+          description: Время обработки запроса, мс
+
+    IngestResponse:
+      type: object
+      required: [contract_id, chunks_count]
+      properties:
+        contract_id:
+          type: integer
+          description: ID договора в таблице contracts
+        chunks_count:
+          type: integer
+          description: Сколько чанков создано и проиндексировано
+
+    HealthResponse:
+      type: object
+      required: [status, ollama, postgres]
+      properties:
+        status:
+          type: string
+          example: ok
+        ollama:
+          type: boolean
+          description: Доступен ли Ollama с моделью
+        postgres:
+          type: boolean
+          description: Доступна ли БД с расширением vector

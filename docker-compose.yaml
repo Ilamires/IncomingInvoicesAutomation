@@ -12,13 +12,14 @@ services:
           devices:
             - driver: nvidia
               count: all
-              capabilities: [gpu]
+              capabilities: [ gpu ]
     healthcheck:
-      test: ["CMD", "ollama", "list"]
+      test: [ "CMD", "ollama", "list" ]
       interval: 5s
       timeout: 5s
       retries: 5
       start_period: 10s
+    restart: unless-stopped
 
   ollama-init:
     image: ollama/ollama:latest
@@ -27,8 +28,49 @@ services:
         condition: service_healthy
     environment:
       - OLLAMA_HOST=ollama:11434
-    entrypoint: ["/bin/sh", "-c", "ollama pull qwen3.5:9b"]
+    entrypoint: [ "/bin/sh", "-c", "ollama pull qwen3.5:9b && ollama pull bge-m3" ]
     restart: "no"
+
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: postgres
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: user_y
+      POSTGRES_PASSWORD: 1234
+      POSTGRES_DB: invoices_rag
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U user_y -d invoices_rag" ]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
+  backend:
+    build: .
+    container_name: backend
+    profiles: [ backend ]
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql+asyncpg://user_y:1234@postgres:5432/invoices_rag
+      OLLAMA_HOST: http://ollama:11434
+      LLM_MODEL: qwen3.5:9b
+      EMBEDDING_MODEL: bge-m3
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ollama:
+        condition: service_healthy
+    volumes:
+      - ./data:/app/data
+    restart: unless-stopped
 
 volumes:
   ollama_models:
+  pgdata:
