@@ -1,6 +1,7 @@
 import pytest
 from pathlib import Path
-from src.ocr.native_extractor import extract_text_native, get_full_text, ExtractedPage
+from src.ocr.extracted_page import get_full_text
+from src.ocr.native_extractor import extract_text_native, ExtractedPage
 
 
 TEST_FILES_DIR = Path(__file__).resolve().parent / "test_files"
