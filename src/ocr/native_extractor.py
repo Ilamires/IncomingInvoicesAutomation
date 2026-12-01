@@ -1,12 +1,7 @@
-from dataclasses import dataclass
+from .extracted_page import ExtractedPage
 from pathlib import Path
 
 import pymupdf
-
-@dataclass(frozen=True)
-class ExtractedPage:
-    page_number: int
-    text: str
 
 
 def extract_text_native(path: str) -> list[ExtractedPage]:
@@ -26,6 +21,3 @@ def extract_text_native(path: str) -> list[ExtractedPage]:
         print(f"Предупреждение: не удалось прочитать PDF {path}: {e}")
         return []
 
-
-def get_full_text(pages: list[ExtractedPage]) -> str:
-    return "\n\n".join(p.text for p in pages if p.text)
