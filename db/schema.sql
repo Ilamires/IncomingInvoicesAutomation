@@ -2,7 +2,7 @@ CREATE EXTENSION IF NOT EXISTS vector;
 
 CREATE TABLE contracts (
     id                BIGSERIAL PRIMARY KEY,
-    contract_number   TEXT NOT NULL,
+    contract_number   TEXT NOT NULL UNIQUE,
     inn               TEXT NOT NULL,
     counterparty_name TEXT NOT NULL,
     description       TEXT NOT NULL,

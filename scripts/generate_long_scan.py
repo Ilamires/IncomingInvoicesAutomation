@@ -26,7 +26,7 @@ def build_contract_text() -> str:
             )
         parts.append("")
     parts.append("ИНН поставщика: 7700000000")
-    parts.append("Сумма договора: 50000 рублей")
+    parts.append("Сумма договора: 44000 рублей")
     return "\n".join(parts)
 
 
