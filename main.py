@@ -11,6 +11,8 @@ TIMEOUTS = httpx.Timeout(connect=10.0, read=300.0, write=10.0, pool=10.0)
 
 NATIVE_PDF = "tests/test_files/native_contract.pdf"
 SCAN_PDF = "tests/test_files/scan_invoice.pdf"
+LONG_NATIVE_PDF = "tests/test_files/long_contract.pdf"
+LONG_SCAN_PDF = "tests/test_files/long_scan.pdf"
 
 def models_test():
     r = httpx.post(
@@ -69,3 +71,5 @@ if __name__ == "__main__":
     # extract_test()
     process_pdf(NATIVE_PDF)
     process_pdf(SCAN_PDF)
+    process_pdf(LONG_NATIVE_PDF)
+    process_pdf(LONG_SCAN_PDF)

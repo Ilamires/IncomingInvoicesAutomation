@@ -6,11 +6,20 @@ from pydantic import ValidationError
 
 from src.models.domain import Invoice
 
-
 OLLAMA_HOST = "http://localhost:11434"
 LLM_MODEL = "qwen3.5:9b"
 TIMEOUTS = httpx.Timeout(connect=10.0, read=120.0, write=10.0, pool=10.0)
 
+INVOICE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "invoice_number": {"type": "string"},
+        "inn": {"type": "string"},
+        "total_amount": {"type": "number"},
+    },
+    "required": ["invoice_number", "inn", "total_amount"],
+    "additionalProperties": False,
+}
 
 SYSTEM_PROMPT = """Ты — система извлечения данных из счетов.
 Извлеки из текста счёта 3 поля и верни строго JSON без пояснений:
@@ -20,7 +29,6 @@ SYSTEM_PROMPT = """Ты — система извлечения данных и�
 
 Если поле не найдено — верни null для этого поля.
 Формат ответа: {"invoice_number": "...", "inn": "...", "total_amount": ...}"""
-
 
 RETRY_PROMPT = """Ты допустил ошибку в формате JSON.
 Верни строго JSON без пояснений:
@@ -45,7 +53,7 @@ def parse_invoice(text: str, max_retries: int = 2) -> Invoice:
                     "prompt": prompt,
                     "stream": False,
                     "think": False,
-                    "format": "json",
+                    "format": INVOICE_SCHEMA,
                 },
                 timeout=TIMEOUTS,
             )

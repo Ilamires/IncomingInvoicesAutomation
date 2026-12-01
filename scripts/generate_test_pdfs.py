@@ -4,11 +4,12 @@ from PIL import Image, ImageFilter
 import tempfile
 import pymupdf
 
+FONT_PATH = "../tests/fonts/dejavu_sans/DejaVuSans.ttf"
 
 def create_native_pdf(path: str, text: str) -> None:
     pdf = FPDF()
     pdf.add_page()
-    pdf.add_font("DejaVu", "", "../tests/fonts/dejavu_sans/DejaVuSans.ttf")
+    pdf.add_font("DejaVu", "", FONT_PATH)
     pdf.set_font("DejaVu", size=12)
     pdf.multi_cell(0, 6, text)
     pdf.output(path)
