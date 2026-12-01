@@ -2,7 +2,7 @@ from pathlib import Path
 
 from src.ocr.PDF_detector import detect_pdf_type, is_native_pdf
 
-TEST_FILES_DIR = Path(__file__).resolve().parent / "test_files"
+TEST_FILES_DIR = Path(__file__).resolve().parent.parent / "test_files"
 
 
 def test_detect_native_pdf():
