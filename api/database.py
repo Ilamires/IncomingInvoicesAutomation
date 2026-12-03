@@ -8,14 +8,6 @@ from typing import Any
 import asyncpg
 from loguru import logger
 
-from src.models.db import (
-    Chunk,
-    Contract,
-    ContractCreate,
-    InvoiceRecord,
-)
-from src.models.domain import Invoice
-
 
 def _encode_vector(value: Sequence[float]) -> str:
     return f"[{','.join(str(item) for item in value)}]"
