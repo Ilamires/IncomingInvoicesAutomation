@@ -18,10 +18,7 @@ CREATE TABLE chunks (
     chunk_id        TEXT PRIMARY KEY,
     contract_id     BIGINT REFERENCES contracts(id) ON DELETE CASCADE,
     text            TEXT NOT NULL,
-    source          TEXT NOT NULL,
     page            INT NOT NULL,
-    inn             TEXT,
-    contract_number TEXT,
     embedding       vector(1024)
 );
 

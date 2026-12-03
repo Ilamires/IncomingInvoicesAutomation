@@ -62,19 +62,15 @@ def save_chunks(
         for chunk, embedding in zip(chunks, embeddings):
             cur.execute(
                 """
-                INSERT INTO chunks
-                    (chunk_id, contract_id, text, source, page, inn, contract_number, embedding)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                INSERT INTO chunks (chunk_id, contract_id, text, page, embedding)
+                VALUES (%s, %s, %s, %s, %s)
                 ON CONFLICT (chunk_id) DO NOTHING
                 """,
                 (
                     chunk.chunk_id,
                     contract_id,
                     chunk.text,
-                    chunk.source,
                     chunk.page,
-                    chunk.inn,
-                    chunk.contract_number,
                     embedding,
                 ),
             )
