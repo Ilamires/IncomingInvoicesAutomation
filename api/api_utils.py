@@ -17,6 +17,6 @@ async def save_file(file_bytes: Annotated[bytes, Depends(pre_validator.pre_valid
     file_path = DIR_PATH / filename
     file_path.write_bytes(pdf_bytes)
 
-    logger.info(f"Файл сохранён")
+    logger.info("Файл сохранён")
 
     return file_path
