@@ -26,21 +26,3 @@ CREATE INDEX idx_chunks_embedding ON chunks USING hnsw (embedding vector_cosine_
     WITH (m = 16, ef_construction = 128);
 
 CREATE INDEX idx_chunks_fts ON chunks USING gin (to_tsvector('russian', text));
-
-CREATE TABLE invoices (
-    id             BIGSERIAL PRIMARY KEY,
-    invoice_number TEXT NOT NULL,
-    inn            TEXT NOT NULL,
-    total_amount   NUMERIC(15,2) NOT NULL,
-    source_path    TEXT NOT NULL,
-    created_at     TIMESTAMPTZ DEFAULT now()
-);
-
-CREATE TABLE query_log (
-    id             BIGSERIAL PRIMARY KEY,
-    invoice_number TEXT,
-    top_k          INT,
-    latency_ms     REAL,
-    response_json  JSONB,
-    created_at     TIMESTAMPTZ DEFAULT now()
-);

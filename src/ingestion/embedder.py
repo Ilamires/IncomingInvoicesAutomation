@@ -2,12 +2,13 @@ import httpx
 from typing import List
 
 
-OLLAMA_HOST = "http://localhost:11434"
-EMBED_MODEL = "bge-m3"
-TIMEOUTS = httpx.Timeout(connect=10.0, read=300.0, write=10.0, pool=10.0)
-
-
-def embed_texts(texts: List[str], batch_size: int = 16) -> List[List[float]]:
+def embed_texts(
+    embed_host: str,
+    embed_model: str,
+    texts: List[str],
+    timeouts: httpx.Timeout,
+    batch_size: int = 16,
+) -> List[List[float]]:
     if not texts:
         return []
 
@@ -17,9 +18,9 @@ def embed_texts(texts: List[str], batch_size: int = 16) -> List[List[float]]:
         batch = texts[i : i + batch_size]
 
         response = httpx.post(
-            f"{OLLAMA_HOST}/api/embed",
-            json={"model": EMBED_MODEL, "input": batch},
-            timeout=TIMEOUTS,
+            f"{embed_host}/api/embed",
+            json={"model": embed_model, "input": batch},
+            timeout=timeouts,
         )
         response.raise_for_status()
 
@@ -27,7 +28,7 @@ def embed_texts(texts: List[str], batch_size: int = 16) -> List[List[float]]:
 
         if len(embeddings) != len(batch):
             raise ValueError(
-                f"Ollama вернул {len(embeddings)} векторов вместо {len(batch)}"
+                f"{embed_model} вернул {len(embeddings)} векторов вместо {len(batch)}"
             )
 
         for emb in embeddings:

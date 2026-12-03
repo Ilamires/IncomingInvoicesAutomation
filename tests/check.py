@@ -14,26 +14,29 @@ from src.ingestion.chunker import chunk_pages
 from src.ingestion.embedder import embed_texts
 from src.ingestion.repository import save_contract, save_chunks
 from src.rag.searcher import hybrid_search
+from src.rag.qa_chain import answer_question
 
 
 OLLAMA_HOST = "http://localhost:11434"
+LLM_MODEL = "qwen3.5:9b"
+EMBED_MODEL = "bge-m3"
 TIMEOUTS = httpx.Timeout(connect=10.0, read=300.0, write=10.0, pool=10.0)
 
 DATABASE_URL = "postgresql://user_y:1234@localhost:5433/invoices_rag"
 
-NATIVE_PDF = "tests/test_files/native_contract.pdf"
-SCAN_PDF = "tests/test_files/scan_invoice.pdf"
-LONG_NATIVE_PDF = "tests/test_files/long_contract.pdf"
-LONG_SCAN_PDF = "tests/test_files/long_scan.pdf"
-
 DOCUMENTS_DIR = "documents"
+
+NATIVE_PDF = "test_files/native_contract.pdf"
+SCAN_PDF = "test_files/scan_invoice.pdf"
+LONG_NATIVE_PDF = "test_files/long_contract.pdf"
+LONG_SCAN_PDF = "test_files/long_scan.pdf"
 
 
 def models_test():
     r = httpx.post(
         f"{OLLAMA_HOST}/api/generate",
         json={
-            "model": "qwen3.5:9b",
+            "model": LLM_MODEL,
             "prompt": "Реши уравнение: 3x + 7 = 22. Ответь одной строкой.",
             "stream": False,
         },
@@ -43,14 +46,17 @@ def models_test():
 
     r = httpx.post(
         f"{OLLAMA_HOST}/api/embed",
-        json={"model": "bge-m3", "input": ["тестовое предложение для эмбеддинга"]},
+        json={"model": EMBED_MODEL, "input": ["тестовое предложение для эмбеддинга"]},
         timeout=TIMEOUTS,
     )
     vec = r.json()["embeddings"][0]
     print(f"Размерность: {len(vec)}")
     print(f"Первые 3 значения: {vec[:3]}")
-    print("\nOK: обе модели работают" if len(vec) == 1024
-          else f"\nВНИМАНИЕ: ожидалась размерность 1024, получена {len(vec)}")
+    print(
+        "\nOK: обе модели работают"
+        if len(vec) == 1024
+        else f"\nВНИМАНИЕ: ожидалась размерность 1024, получена {len(vec)}"
+    )
 
 
 def extract_test():
@@ -72,7 +78,7 @@ def process_pdf(path: str):
         pages = extract_text_scan(path)
 
     text = get_full_text(pages)
-    invoice = parse_invoice(text)
+    invoice = parse_invoice(OLLAMA_HOST, LLM_MODEL, text, TIMEOUTS)
 
     print(f"Файл: {path}")
     print(f"Тип: {pdf_type}")
@@ -111,10 +117,10 @@ def ingest_demo():
             print(f"  Страниц: {len(pages)}")
 
             text = get_full_text(pages)
-            invoice = parse_invoice(text)
 
-            contract_number = invoice.invoice_number
-            inn = invoice.inn
+            contract_number = _extract_contract_number(text)
+            inn_match = re.search(r"ИНН[:\s]+(\d{10,12})", text)
+            inn = inn_match.group(1) if inn_match else "unknown"
             counterparty_name = _extract_counterparty(text)
             description = _extract_description(text)
 
@@ -135,7 +141,7 @@ def ingest_demo():
                 continue
 
             texts = [c.text for c in chunks]
-            embeddings = embed_texts(texts)
+            embeddings = embed_texts(OLLAMA_HOST, EMBED_MODEL, texts, TIMEOUTS)
             print(f"  Эмбеддингов: {len(embeddings)}")
 
             contract_id = save_contract(
@@ -148,7 +154,9 @@ def ingest_demo():
             )
             print(f"  Contract ID: {contract_id}")
 
-            count = save_chunks(conn, contract_id=contract_id, chunks=chunks, embeddings=embeddings)
+            count = save_chunks(
+                conn, contract_id=contract_id, chunks=chunks, embeddings=embeddings
+            )
             print(f"  Сохранено чанков: {count}")
             print()
 
@@ -200,7 +208,7 @@ def ingest_documents_folder(folder_path: str = DOCUMENTS_DIR):
                 continue
 
             texts = [c.text for c in chunks]
-            embeddings = embed_texts(texts)
+            embeddings = embed_texts(OLLAMA_HOST, EMBED_MODEL, texts, TIMEOUTS)
             print(f"  Эмбеддингов: {len(embeddings)}")
 
             contract_id = save_contract(
@@ -213,7 +221,9 @@ def ingest_documents_folder(folder_path: str = DOCUMENTS_DIR):
             )
             print(f"  Contract ID: {contract_id}")
 
-            count = save_chunks(conn, contract_id=contract_id, chunks=chunks, embeddings=embeddings)
+            count = save_chunks(
+                conn, contract_id=contract_id, chunks=chunks, embeddings=embeddings
+            )
             print(f"  Сохранено чанков: {count}")
 
     print("\nИнжест завершён")
@@ -235,14 +245,14 @@ def search_for_invoice(invoice_path: str, top_k: int = 5):
         pages = extract_text_scan(str(path))
 
     text = get_full_text(pages)
-    invoice = parse_invoice(text)
+    invoice = parse_invoice(OLLAMA_HOST, LLM_MODEL, text, TIMEOUTS)
 
     print(f"Тип: {pdf_type}")
     print(f"Номер счёта: {invoice.invoice_number}")
     print(f"ИНН: {invoice.inn}")
     print(f"Сумма: {invoice.total_amount}")
 
-    if not invoice.inn or invoice.inn == "":
+    if not invoice.inn:
         print("\nИНН не извлечён — поиск без фильтра по ИНН")
         filter_inn = None
     else:
@@ -252,7 +262,11 @@ def search_for_invoice(invoice_path: str, top_k: int = 5):
     query = f"Договор с ИНН {invoice.inn} на сумму {invoice.total_amount} рублей"
 
     with psycopg.connect(DATABASE_URL) as conn:
-        results = hybrid_search(conn, query=query, top_k=top_k, filter_inn=filter_inn)
+        results = hybrid_search(
+            OLLAMA_HOST, EMBED_MODEL, conn,
+            query=query, timeouts=TIMEOUTS,
+            top_k=top_k, filter_inn=filter_inn,
+        )
 
     if not results:
         print("\nРезультатов не найдено")
@@ -277,6 +291,7 @@ def main_menu():
         print("  4. ingest_demo       — инжест long_contract + long_scan")
         print("  5. ingest_folder     — инжест всех PDF из папки")
         print("  6. search_invoice    — гибридный поиск по чеку")
+        print("  7. answer_question   — задать вопрос по базе договоров (RAG)")
         print("  0. exit              — выход")
 
         choice = input("\nВыберите команду: ").strip()
@@ -311,6 +326,35 @@ def main_menu():
             top_k_str = input("Количество результатов (top_k) [5]: ").strip()
             top_k = int(top_k_str) if top_k_str else 5
             search_for_invoice(path, top_k)
+
+        elif choice == "7":
+            query = input("Вопрос: ").strip()
+            if not query:
+                print("Вопрос не указан")
+                continue
+            top_k_str = input("Количество источников (top_k) [5]: ").strip()
+            top_k = int(top_k_str) if top_k_str else 5
+            inn = input("Фильтр по ИНН (Enter — без фильтра): ").strip()
+            filter_inn = inn if inn else None
+
+            with psycopg.connect(DATABASE_URL) as conn:
+                qa = answer_question(
+                    OLLAMA_HOST, LLM_MODEL,
+                    OLLAMA_HOST, EMBED_MODEL,
+                    conn, query, TIMEOUTS,
+                    top_k=top_k, filter_inn=filter_inn,
+                )
+
+            print(f"\nОтвет ({qa.latency_ms:.0f} мс):")
+            print(qa.answer)
+            print("\nИсточники:")
+            if not qa.sources:
+                print("  (нет)")
+            for i, s in enumerate(qa.sources, start=1):
+                print(
+                    f"  [{i}] Договор №{s.contract_number}, ИНН {s.inn}, "
+                    f"стр. {s.page} ({s.source})"
+                )
 
         elif choice == "0":
             print("Выход")

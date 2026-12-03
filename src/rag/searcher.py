@@ -1,13 +1,13 @@
 from dataclasses import dataclass
 from typing import List, Optional
 
+import httpx
 import psycopg
 from psycopg.rows import dict_row
 
 from pgvector.psycopg import register_vector
 
 from src.ingestion.embedder import embed_texts
-
 
 RRF_K = 60
 
@@ -23,12 +23,7 @@ class SearchResult:
     score: float
 
 
-def _dense_search(
-    cur: psycopg.Cursor,
-    query_embedding: List[float],
-    top_k: int,
-    filter_inn: Optional[str],
-) -> List[dict]:
+def _dense_search(cur, query_embedding, top_k, filter_inn):
     if filter_inn:
         cur.execute(
             """
@@ -59,12 +54,7 @@ def _dense_search(
     return [dict(row) for row in cur.fetchall()]
 
 
-def _sparse_search(
-    cur: psycopg.Cursor,
-    query_text: str,
-    top_k: int,
-    filter_inn: Optional[str],
-) -> List[dict]:
+def _sparse_search(cur, query_text, top_k, filter_inn):
     if filter_inn:
         cur.execute(
             """
@@ -97,13 +87,9 @@ def _sparse_search(
     return [dict(row) for row in cur.fetchall()]
 
 
-def _rrf_merge(
-    dense_results: List[dict],
-    sparse_results: List[dict],
-    top_k: int,
-) -> List[SearchResult]:
-    scores: dict[str, float] = {}
-    best_row: dict[str, dict] = {}
+def _rrf_merge(dense_results, sparse_results, top_k):
+    scores = {}
+    best_row = {}
 
     for rank, row in enumerate(dense_results, start=1):
         cid = row["chunk_id"]
@@ -132,14 +118,17 @@ def _rrf_merge(
 
 
 def hybrid_search(
-    conn: psycopg.Connection,
-    query: str,
-    top_k: int = 5,
-    filter_inn: Optional[str] = None,
+        embed_host: str,
+        embed_model: str,
+        conn: psycopg.Connection,
+        query: str,
+        timeouts: httpx.Timeout,
+        top_k: int = 5,
+        filter_inn: Optional[str] = None,
 ) -> List[SearchResult]:
     register_vector(conn)
 
-    query_embedding = embed_texts([query])[0]
+    query_embedding = embed_texts(embed_host, embed_model, [query], timeouts)[0]
 
     with conn.cursor(row_factory=dict_row) as cur:
         dense = _dense_search(cur, query_embedding, top_k * 2, filter_inn)

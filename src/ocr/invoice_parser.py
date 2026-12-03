@@ -5,9 +5,6 @@ from pydantic import ValidationError
 
 from src.models.domain import Invoice
 
-OLLAMA_HOST = "http://localhost:11434"
-LLM_MODEL = "qwen3.5:9b"
-TIMEOUTS = httpx.Timeout(connect=10.0, read=120.0, write=10.0, pool=10.0)
 
 INVOICE_SCHEMA = {
     "type": "object",
@@ -37,7 +34,13 @@ RETRY_PROMPT = """Ты допустил ошибку в формате JSON.
 {text}"""
 
 
-def parse_invoice(text: str, max_retries: int = 2) -> Invoice:
+def parse_invoice(
+    llm_host: str,
+    llm_model: str,
+    text: str,
+    timeouts: httpx.Timeout,
+    max_retries: int = 2,
+) -> Invoice:
     if not text.strip():
         raise ValueError("Текст чека пуст")
 
@@ -46,15 +49,15 @@ def parse_invoice(text: str, max_retries: int = 2) -> Invoice:
     for attempt in range(max_retries + 1):
         try:
             response = httpx.post(
-                f"{OLLAMA_HOST}/api/generate",
+                f"{llm_host}/api/generate",
                 json={
-                    "model": LLM_MODEL,
+                    "model": llm_model,
                     "prompt": prompt,
                     "stream": False,
                     "think": False,
                     "format": INVOICE_SCHEMA,
                 },
-                timeout=TIMEOUTS,
+                timeout=timeouts,
             )
             response.raise_for_status()
 
