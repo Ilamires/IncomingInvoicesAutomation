@@ -52,7 +52,10 @@ services:
     restart: unless-stopped
 
   backend:
-    build: .
+    build: 
+      context: .
+      args:
+        PYTHON_VERSION: ${PYTHON_VERSION:?Задайте версию из .python-version}
     container_name: backend
     profiles: [ backend ]
     ports:
