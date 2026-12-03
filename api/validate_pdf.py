@@ -6,7 +6,7 @@ from fastapi import File, HTTPException, UploadFile, status
 class PDFValidator:
     max_pdf_size_bytes: int
 
-    def __init__(self, max_pdf_size_bytes: int = 5*(1024**2)) -> None:
+    def __init__(self, max_pdf_size_bytes: int) -> None:
         self.max_pdf_size_bytes = max_pdf_size_bytes
     
     async def pre_validate_pdf(

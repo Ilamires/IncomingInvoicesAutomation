@@ -7,7 +7,7 @@ from fastapi import Depends
 
 from api.validate_pdf import PDFValidator
 
-pre_validator = PDFValidator()
+pre_validator = PDFValidator(int(size) if (size := os.getenv("MAX_FILE_SIZE_B")) is not None else 5*(1024**2))
 DIR_PATH = Path(dir_path_env if (dir_path_env := os.getenv("FILE_DIR")) is not None else "/var/tmp/") 
 
 async def save_file(file_bytes: Annotated[bytes, Depends(pre_validator.pre_validate_pdf)]) -> Path:
