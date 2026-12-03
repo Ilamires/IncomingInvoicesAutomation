@@ -87,6 +87,8 @@ async def ingest(
     process_result = await PDFProcessor.contract_process(file_path)
     file_path.unlink(missing_ok=True)
 
+    logger.info(f"Удалили входной файл {file_path.name} c из файловой системы")
+
     return {"status_code": status.HTTP_200_OK, "result": process_result}
 
 
@@ -97,6 +99,8 @@ async def ask(
 ):
     process_result = await PDFProcessor.invoce_precess(file_path)
     file_path.unlink(missing_ok=True)
+
+    logger.info(f"Удалили входной файл {file_path.name} c из файловой системы")
 
     return {"status_code": status.HTTP_200_OK, "result": process_result}
 
