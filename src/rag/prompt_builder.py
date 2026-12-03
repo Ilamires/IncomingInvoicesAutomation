@@ -1,7 +1,19 @@
 from typing import List
 
 from src.rag.searcher import SearchResult
+from src.models.domain import Invoice
 
+
+VERIFICATION_RULES = """Ты — система сверки входящих счетов с договорами компании.
+Тебе даны атрибуты счёта и фрагменты договоров из базы документов.
+Проверь:
+1. Есть ли в контексте договор с тем же ИНН, что и в счёте.
+2. Не превышает ли сумма счёта итоговую сумму договора.
+3. Соответствует ли тематика счёта предмету договора.
+Верни строго JSON без пояснений:
+- is_valid: true, если счёт корректно сверяется с одним из договоров контекста, иначе false
+- reason: краткое обоснование решения на русском языке
+- matched_contract_number: номер договора из контекста, с которым сверен счёт, или null"""
 
 SYSTEM_RULES = """Ты — ассистент по работе с договорами компании. Отвечай строго на основе предоставленного контекста.
 
@@ -45,4 +57,22 @@ def build_rag_prompt(
         f"Контекст:\n{context_block}\n\n"
         f"Вопрос: {query}\n\n"
         f"Ответ:"
+    )
+
+def build_verification_prompt(invoice: Invoice, matched: List[SearchResult]) -> str:
+    if matched:
+        context_block = "\n\n".join(
+            format_chunk(i, m) for i, m in enumerate(matched, start=1)
+        )
+    else:
+        context_block = "Контекст пуст: похожих договоров в базе не найдено."
+
+    return (
+        f"{VERIFICATION_RULES}\n\n"
+        f"Контекст (фрагменты договоров):\n{context_block}\n\n"
+        f"Данные счёта:\n"
+        f"Номер счёта: {invoice.invoice_number}\n"
+        f"ИНН: {invoice.inn}\n"
+        f"Сумма: {invoice.total_amount}\n\n"
+        f"Верни JSON:"
     )
