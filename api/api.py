@@ -85,17 +85,13 @@ async def ask(
     ...
 
 
-def main() -> None:
+if __name__ == "__main__":
     import uvicorn
-
+    
     uvicorn.run(
         "api.api:app",
         host="127.0.0.1",
         port=8000,
         env_file=".env",
     )
-
-
-if __name__ == "__main__":
-    main()
 
