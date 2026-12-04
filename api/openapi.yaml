@@ -18,6 +18,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HealthResponse'
+        '503':
+          description: Сервис не готов — недоступна PostgreSQL или Ollama
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
 
   /ingest:
     post:
@@ -165,6 +171,7 @@ components:
       properties:
         status:
           type: string
+          description: ok, если сервис готов; degraded, если зависимость недоступна
           example: ok
         ollama:
           type: boolean

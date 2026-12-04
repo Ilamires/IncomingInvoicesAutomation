@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Optional
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
@@ -32,9 +32,9 @@ class Chunk(BaseModel):
     text: str
     source: str
     page: int
-    inn: Optional[str] = None
-    contract_number: Optional[str] = None
-    embedding: Optional[list[float]] = None
+    inn: str | None = None
+    contract_number: str | None = None
+    embedding: list[float] | None = None
 
 
 class InvoiceRecord(BaseModel):
@@ -48,8 +48,8 @@ class InvoiceRecord(BaseModel):
 
 class QueryLogRecord(BaseModel):
     id: int
-    invoice_number: Optional[str] = None
-    top_k: Optional[int] = None
-    latency_ms: Optional[float] = None
-    response_json: Optional[dict[str, Any]] = None
+    invoice_number: str | None = None
+    top_k: int | None = None
+    latency_ms: float | None = None
+    response_json: dict[str, Any] | None = None
     created_at: datetime

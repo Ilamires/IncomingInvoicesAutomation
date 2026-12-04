@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from typing import Optional
 from pydantic import BaseModel, Field
 
 
@@ -20,8 +19,8 @@ class Invoice(BaseModel):
 class RetrievedChunk(BaseModel):
     chunk_id: str
     contract_id: int
-    contract_number: Optional[str] = None
-    inn: Optional[str] = None
+    contract_number: str | None = None
+    inn: str | None = None
     text: str
     source: str
     page: int
