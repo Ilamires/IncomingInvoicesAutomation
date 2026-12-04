@@ -13,8 +13,8 @@ dependencies = [
     "httpx>=0.28.0",
     "loguru>=0.7.3",
     "pydantic>=2.14.4",
-    "psycopg[binary,pool]>=3.3.9",
     "pgvector>=0.5.1",
+    "asyncpg>=0.32.0",
 ]
 
 [project.scripts]
