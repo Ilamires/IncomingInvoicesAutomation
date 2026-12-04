@@ -91,12 +91,12 @@ async def ingest(
     return process_result
 
 
-@app.post("/ask", response_model=Report)
+@app.post("/ask", response_model=str)
 async def ask(
     file_path: Annotated[Path, Depends(save_file)],
     top_k: int = Form(default=3),
 ):
-    process_result = await PDFProcessor.invoce_precess(file_path)
+    process_result = await PDFProcessor.invoce_precess(file_path, top_k)
     file_path.unlink(missing_ok=True)
 
     logger.info(f"Удалили входной файл {file_path.name} c из файловой системы")

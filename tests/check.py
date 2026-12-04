@@ -106,7 +106,7 @@ def _extract_contract_number(text: str) -> str:
     return match.group(1) if match else "unknown"
 
 
-def _ingest_single_file(conn, vector_store, path: Path):
+def _ingest_single_file(conn, vector_store, path: Path) -> tuple[int, int] | None:
     print(f"\nОбработка: {path}")
 
     pages = parse_contract_pdf(str(path))
@@ -149,6 +149,8 @@ def _ingest_single_file(conn, vector_store, path: Path):
     count = add_chunks_to_store(vector_store, chunks)
     print(f"  Сохранено чанков: {count}")
 
+    return contract_id if (contract_id is not None) else -1, count
+
 
 def ingest_demo():
     files = [Path(LONG_NATIVE_PDF), Path(LONG_SCAN_PDF)]
@@ -162,7 +164,7 @@ def ingest_demo():
 
     print("\nИнжест завершён")
 
-
+# TODO договоры
 def ingest_documents_folder(folder_path: str = DOCUMENTS_DIR):
     folder = Path(folder_path)
     if not folder.exists():
@@ -232,6 +234,7 @@ def search_for_invoice(invoice_path: str, top_k: int = 5):
         print(f"Текст: {doc.page_content[:200]}...")
 
 
+#TODO: чеки
 def verify_invoice(invoice_path: str, top_k: int = 3):
     path = Path(invoice_path)
     if not path.exists():
