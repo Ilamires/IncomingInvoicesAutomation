@@ -1,6 +1,6 @@
 ARG PYTHON_VERSION
 
-FROM python:${PYTHON_VERSION}-slim AS builder
+FROM python:3.12-slim AS builder
 
 WORKDIR /build
 ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
@@ -12,7 +12,7 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
 
 
-FROM python:${PYTHON_VERSION}-slim
+FROM python:3.12-slim
 
 WORKDIR /app
 ENV PATH="/opt/venv/bin:$PATH" \

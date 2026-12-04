@@ -13,7 +13,6 @@ from fastapi import (
     FastAPI,
     Form,
     Response,
-    status,
 )
 from loguru import logger
 
@@ -89,7 +88,7 @@ async def ingest(
 
     logger.info(f"Удалили входной файл {file_path.name} c из файловой системы")
 
-    return {"status_code": status.HTTP_200_OK, "result": process_result}
+    return process_result
 
 
 @app.post("/ask", response_model=Report)
@@ -102,7 +101,7 @@ async def ask(
 
     logger.info(f"Удалили входной файл {file_path.name} c из файловой системы")
 
-    return {"status_code": status.HTTP_200_OK, "result": process_result}
+    return process_result
 
 
 if __name__ == "__main__":

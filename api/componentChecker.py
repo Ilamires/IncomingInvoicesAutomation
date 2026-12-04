@@ -1,7 +1,7 @@
 import os
 
-import asyncpg
 import httpx
+import psycopg
 from loguru import logger
 
 from api.database import Database
@@ -16,8 +16,7 @@ class ComponentChecker:
         try:
             available = await database.check_connection()
         except (
-            asyncpg.PostgresError,
-            asyncpg.InterfaceError,
+            psycopg.Error,
             OSError,
             TimeoutError,
         ) as error:

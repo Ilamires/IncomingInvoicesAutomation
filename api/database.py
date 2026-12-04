@@ -1,70 +1,86 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
-import asyncpg
 from loguru import logger
+from pgvector.psycopg import register_vector_async
+from psycopg import AsyncConnection
+from psycopg.conninfo import make_conninfo
+from psycopg.rows import dict_row
+from psycopg_pool import AsyncConnectionPool
 
 
-def _encode_vector(value: Sequence[float]) -> str:
-    return f"[{','.join(str(item) for item in value)}]"
-
-
-def _decode_vector(value: str) -> list[float]:
-    return [float(item) for item in value.strip("[]").split(",") if item]
-
-
-async def _initialize_connection(connection: asyncpg.Connection) -> None:
-    await connection.set_type_codec(
-        "vector",
-        schema="public",
-        encoder=_encode_vector,
-        decoder=_decode_vector,
-        format="text",
-    )
+async def _configure_connection(connection: AsyncConnection[Any]) -> None:
+    await register_vector_async(connection)
 
 
 @dataclass(frozen=True)
 class DatabaseSettings:
-    dsn: str = "postgresql://user_y:1234@localhost:5432/invoices_rag"
+    conninfo: str
     min_pool_size: int = 0
     max_pool_size: int = 10
-    command_timeout: float = 30.0
 
     @classmethod
     def from_env(cls) -> DatabaseSettings:
-        dsn = os.getenv(
-            "DATABASE_URL",
-            "postgresql://user_y:1234@localhost:5432/invoices_rag",
+        command_timeout = float(os.getenv("DB_COMMAND_TIMEOUT", "30"))
+        password_file = os.getenv("DB_PASSWORD_FILE")
+
+        if password_file:
+            password = Path(password_file).read_text(encoding="utf-8").rstrip("\r\n")
+            if not password:
+                raise ValueError(f"Database password file is empty: {password_file}")
+
+            conninfo = make_conninfo(
+                host=os.getenv("DB_HOST", "localhost"),
+                port=int(os.getenv("DB_PORT", "5432")),
+                dbname=os.getenv("DB_NAME", "invoices_rag"),
+                user=os.getenv("DB_USER", "user_y"),
+                password=password,
+            )
+        else:
+            dsn = os.getenv("DATABASE_URL")
+            if not dsn:
+                raise RuntimeError(
+                    "Set DB_PASSWORD_FILE or DATABASE_URL to configure PostgreSQL"
+                )
+            if dsn.startswith("postgresql+"):
+                raise ValueError(
+                    "DATABASE_URL must use a PostgreSQL scheme, such as postgresql://"
+                )
+            conninfo = dsn
+
+        conninfo = make_conninfo(
+            conninfo,
+            options=f"-c statement_timeout={int(command_timeout * 1000)}",
         )
-        # Also accept the SQLAlchemy-style URL currently used in docker-compose.
-        dsn = dsn.replace("postgresql+asyncpg://", "postgresql://", 1)
         return cls(
-            dsn=dsn,
+            conninfo=conninfo,
             min_pool_size=int(os.getenv("DB_POOL_MIN_SIZE", "0")),
             max_pool_size=int(os.getenv("DB_POOL_MAX_SIZE", "10")),
-            command_timeout=float(os.getenv("DB_COMMAND_TIMEOUT", "30")),
         )
 
 
 class Database:
-    def __init__(self, pool: asyncpg.Pool) -> None:
+    def __init__(self, pool: AsyncConnectionPool[Any]) -> None:
         self._pool = pool
 
     @classmethod
     async def connect(cls, settings: DatabaseSettings) -> Database:
+        pool: AsyncConnectionPool[Any] = AsyncConnectionPool(
+            conninfo=settings.conninfo,
+            min_size=settings.min_pool_size,
+            max_size=settings.max_pool_size,
+            kwargs={"row_factory": dict_row},
+            configure=_configure_connection,
+            open=False,
+        )
         try:
-            pool = await asyncpg.create_pool(
-                dsn=settings.dsn,
-                min_size=settings.min_pool_size,
-                max_size=settings.max_pool_size,
-                command_timeout=settings.command_timeout,
-                init=_initialize_connection,
-            )
+            await pool.open(wait=True)
         except Exception:
+            await pool.close()
             logger.exception("Failed to connect to PostgreSQL")
             raise
 
@@ -76,22 +92,12 @@ class Database:
         logger.info("PostgreSQL connection pool closed")
 
     async def check_connection(self) -> bool:
-        async with self._pool.acquire() as connection:
-            return await connection.fetchval(
+        async with self._pool.connection() as connection:
+            cursor = await connection.execute(
                 "SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'vector')"
             )
-
-    async def fetch(self, query: str, *args: Any) -> list[asyncpg.Record]:
-        async with self._pool.acquire() as connection:
-            return await connection.fetch(query, *args)
-
-    async def fetchrow(self, query: str, *args: Any) -> asyncpg.Record | None:
-        async with self._pool.acquire() as connection:
-            return await connection.fetchrow(query, *args)
-
-    async def execute(self, query: str, *args: Any) -> str:
-        async with self._pool.acquire() as connection:
-            return await connection.execute(query, *args)
-
-
+            row = await cursor.fetchone()
+            if row is None:
+                raise RuntimeError("PostgreSQL health query returned no result")
+            return bool(row["exists"])
 

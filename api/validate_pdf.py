@@ -18,8 +18,8 @@ class PDFValidator:
             logger.warning(f"Файл {file.filename} не pdf")
 
             raise HTTPException(
-                    status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-                    detail="Файл пустой или превышает допустимый размер.",
+                    status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+                    detail="Не pdf.",
                 )
 
         content = await file.read()
