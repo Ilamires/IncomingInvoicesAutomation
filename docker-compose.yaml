@@ -35,7 +35,7 @@ services:
     image: pgvector/pgvector:pg16
     container_name: postgres
     ports:
-      - "5432:5432"
+      - "5433:5433"
     environment:
       POSTGRES_USER: user_y
       POSTGRES_PASSWORD: 1234
@@ -58,10 +58,12 @@ services:
     ports:
       - "8000:8000"
     environment:
-      DATABASE_URL: postgresql://user_y:1234@postgres:5432/invoices_rag
+      DATABASE_URL: postgresql://user_y:1234@postgres:5433/invoices_rag
       OLLAMA_HOST: http://ollama:11434
       LLM_MODEL: qwen3.5:9b
       EMBEDDING_MODEL: bge-m3
+      FILE_DIR: /var/tmp/
+      MAX_FILE_SIZE_B: 6291456
     depends_on:
       postgres:
         condition: service_healthy
