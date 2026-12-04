@@ -1,19 +1,7 @@
 from typing import List
 
-from src.rag.searcher import SearchResult
-from src.models.domain import Invoice
+from langchain_core.documents import Document
 
-
-VERIFICATION_RULES = """Ты — система сверки входящих счетов с договорами компании.
-Тебе даны атрибуты счёта и фрагменты договоров из базы документов.
-Проверь:
-1. Есть ли в контексте договор с тем же ИНН, что и в счёте.
-2. Не превышает ли сумма счёта итоговую сумму договора.
-3. Соответствует ли тематика счёта предмету договора.
-Верни строго JSON без пояснений:
-- is_valid: true, если счёт корректно сверяется с одним из договоров контекста, иначе false
-- reason: краткое обоснование решения на русском языке
-- matched_contract_number: номер договора из контекста, с которым сверен счёт, или null"""
 
 SYSTEM_RULES = """Ты — ассистент по работе с договорами компании. Отвечай строго на основе предоставленного контекста.
 
@@ -24,27 +12,40 @@ SYSTEM_RULES = """Ты — ассистент по работе с догово�
 4. Не выдумывай факты, числа, даты или названия."""
 
 
-def format_chunk(index: int, result: SearchResult) -> str:
+VERIFICATION_RULES = """Ты — система сверки входящих счетов с договорами компании.
+Тебе даны атрибуты счёта и фрагменты договоров из базы документов.
+Проверь:
+1. Есть ли в контексте договор с тем же ИНН, что и в счёте.
+2. Если в тексте договора указана сумма, то не превышает ли сумма счёта итоговую сумму договора.
+3. Соответствует ли тематика счёта предмету договора.
+Верни строго JSON без пояснений:
+- is_valid: true, если счёт корректно сверяется с одним из договоров контекста, иначе false
+- reason: краткое обоснование решения на русском языке объёмом до трёх предложений
+- matched_contract_number: номер договора из контекста, с которым сверен счёт, или null"""
+
+
+def format_document(index: int, doc: Document) -> str:
+    m = doc.metadata
     header = (
-        f"[{index}] Договор №{result.contract_number}, "
-        f"ИНН {result.inn}, стр. {result.page}"
+        f"[{index}] Договор №{m.get('contract_number', '?')}, "
+        f"ИНН {m.get('inn', '?')}, стр. {m.get('page', '?')}"
     )
-    return f"{header}:\n{result.text}"
+    return f"{header}:\n{doc.page_content}"
 
 
 def build_rag_prompt(
     query: str,
-    search_results: List[SearchResult],
+    docs: List[Document],
     max_context_chars: int = 8000,
 ) -> str:
-    if not search_results:
+    if not docs:
         context_block = "Контекст не найден: релевантных документов в базе нет."
     else:
         chunks = []
         total_chars = 0
 
-        for i, result in enumerate(search_results, start=1):
-            formatted = format_chunk(i, result)
+        for i, doc in enumerate(docs, start=1):
+            formatted = format_document(i, doc)
             if total_chars + len(formatted) > max_context_chars:
                 break
             chunks.append(formatted)
@@ -59,10 +60,11 @@ def build_rag_prompt(
         f"Ответ:"
     )
 
-def build_verification_prompt(invoice: Invoice, matched: List[SearchResult]) -> str:
+
+def build_verification_prompt(invoice, matched: List[Document]) -> str:
     if matched:
         context_block = "\n\n".join(
-            format_chunk(i, m) for i, m in enumerate(matched, start=1)
+            format_document(i, m) for i, m in enumerate(matched, start=1)
         )
     else:
         context_block = "Контекст пуст: похожих договоров в базе не найдено."

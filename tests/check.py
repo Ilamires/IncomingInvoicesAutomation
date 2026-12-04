@@ -11,11 +11,14 @@ from src.ocr.extracted_page import get_full_text
 from src.ocr.invoice_parser import parse_invoice
 from src.ingestion.parser import parse_contract_pdf
 from src.ingestion.chunker import chunk_pages
-from src.ingestion.embedder import embed_texts
-from src.ingestion.repository import save_contract, save_chunks
-from src.rag.searcher import hybrid_search
+from src.ingestion.repository import save_contract
+from src.rag.retriever import (
+    get_embeddings,
+    get_vector_store,
+    add_chunks_to_store,
+    build_hybrid_retriever,
+)
 from src.matching.matcher import verify_invoice_path
-
 
 OLLAMA_HOST = "http://localhost:11434"
 LLM_MODEL = "qwen3.5:9b"
@@ -23,6 +26,7 @@ EMBED_MODEL = "bge-m3"
 TIMEOUTS = httpx.Timeout(connect=10.0, read=300.0, write=10.0, pool=10.0)
 
 DATABASE_URL = "postgresql://user_y:1234@localhost:5433/invoices_rag"
+PGVECTOR_CONN_STRING = "postgresql+psycopg://user_y:1234@localhost:5433/invoices_rag"
 
 DOCUMENTS_DIR = "documents"
 
@@ -44,12 +48,8 @@ def models_test():
     )
     print("LLM ответ:", r.json()["response"].strip())
 
-    r = httpx.post(
-        f"{OLLAMA_HOST}/api/embed",
-        json={"model": EMBED_MODEL, "input": ["тестовое предложение для эмбеддинга"]},
-        timeout=TIMEOUTS,
-    )
-    vec = r.json()["embeddings"][0]
+    embeddings = get_embeddings(OLLAMA_HOST, EMBED_MODEL)
+    vec = embeddings.embed_query("тестовое предложение для эмбеддинга")
     print(f"Размерность: {len(vec)}")
     print(f"Первые 3 значения: {vec[:3]}")
     print(
@@ -106,7 +106,7 @@ def _extract_contract_number(text: str) -> str:
     return match.group(1) if match else "unknown"
 
 
-def _ingest_single_file(conn, path: Path):
+def _ingest_single_file(conn, vector_store, path: Path):
     print(f"\nОбработка: {path}")
 
     pages = parse_contract_pdf(str(path))
@@ -136,10 +136,6 @@ def _ingest_single_file(conn, path: Path):
         print("  Нет чанков, пропускаем")
         return
 
-    texts = [c.text for c in chunks]
-    embeddings = embed_texts(OLLAMA_HOST, EMBED_MODEL, texts, TIMEOUTS)
-    print(f"  Эмбеддингов: {len(embeddings)}")
-
     contract_id = save_contract(
         conn,
         contract_number=contract_number,
@@ -150,16 +146,19 @@ def _ingest_single_file(conn, path: Path):
     )
     print(f"  Contract ID: {contract_id}")
 
-    count = save_chunks(conn, contract_id=contract_id, chunks=chunks, embeddings=embeddings)
+    count = add_chunks_to_store(vector_store, chunks)
     print(f"  Сохранено чанков: {count}")
 
 
 def ingest_demo():
     files = [Path(LONG_NATIVE_PDF), Path(LONG_SCAN_PDF)]
 
+    embeddings = get_embeddings(OLLAMA_HOST, EMBED_MODEL)
+    vector_store = get_vector_store(PGVECTOR_CONN_STRING, embeddings)
+
     with psycopg.connect(DATABASE_URL) as conn:
         for path in files:
-            _ingest_single_file(conn, path)
+            _ingest_single_file(conn, vector_store, path)
 
     print("\nИнжест завершён")
 
@@ -177,9 +176,12 @@ def ingest_documents_folder(folder_path: str = DOCUMENTS_DIR):
 
     print(f"Найдено {len(pdf_files)} документов в {folder_path}")
 
+    embeddings = get_embeddings(OLLAMA_HOST, EMBED_MODEL)
+    vector_store = get_vector_store(PGVECTOR_CONN_STRING, embeddings)
+
     with psycopg.connect(DATABASE_URL) as conn:
         for path in pdf_files:
-            _ingest_single_file(conn, path)
+            _ingest_single_file(conn, vector_store, path)
 
     print("\nИнжест завершён")
 
@@ -207,34 +209,27 @@ def search_for_invoice(invoice_path: str, top_k: int = 5):
     print(f"ИНН: {invoice.inn}")
     print(f"Сумма: {invoice.total_amount}")
 
-    if not invoice.inn:
-        print("\nИНН не извлечён — поиск без фильтра по ИНН")
-        filter_inn = None
-    else:
-        filter_inn = invoice.inn
-        print(f"\nПоиск договоров с ИНН: {filter_inn}")
-
     query = f"Договор с ИНН {invoice.inn} на сумму {invoice.total_amount} рублей"
+    print(f"\nЗапрос к ретриверу: {query}")
 
-    with psycopg.connect(DATABASE_URL) as conn:
-        results = hybrid_search(
-            OLLAMA_HOST, EMBED_MODEL, conn,
-            query=query, timeouts=TIMEOUTS,
-            top_k=top_k, filter_inn=filter_inn,
-        )
+    embeddings = get_embeddings(OLLAMA_HOST, EMBED_MODEL)
+    retriever = build_hybrid_retriever(
+        PGVECTOR_CONN_STRING, DATABASE_URL, embeddings, top_k=top_k
+    )
+    docs = retriever.invoke(query)
 
-    if not results:
+    if not docs:
         print("\nРезультатов не найдено")
         return
 
-    print(f"\nНайдено {len(results)} чанков:")
-    for i, r in enumerate(results, start=1):
-        print(f"\n--- Результат #{i} (score={r.score:.4f}) ---")
-        print(f"Чанк ID: {r.chunk_id}")
-        print(f"Договор: {r.contract_number}")
-        print(f"ИНН: {r.inn}")
-        print(f"Источник: {r.source}, стр. {r.page}")
-        print(f"Текст: {r.text[:200]}...")
+    print(f"\nНайдено {len(docs)} документов:")
+    for i, doc in enumerate(docs, start=1):
+        m = doc.metadata
+        print(f"\n--- Результат #{i} ---")
+        print(f"Договор: {m['contract_number']}")
+        print(f"ИНН: {m['inn']}")
+        print(f"Источник: {m['source']}, стр. {m['page']}")
+        print(f"Текст: {doc.page_content[:200]}...")
 
 
 def verify_invoice(invoice_path: str, top_k: int = 3):
@@ -243,23 +238,18 @@ def verify_invoice(invoice_path: str, top_k: int = 3):
         print(f"Файл {invoice_path} не найден")
         return
 
-    with psycopg.connect(DATABASE_URL) as conn:
-        report = verify_invoice_path(
-            OLLAMA_HOST, LLM_MODEL,
-            OLLAMA_HOST, EMBED_MODEL,
-            conn, str(path), TIMEOUTS,
-            top_k=top_k,
-        )
+    report = verify_invoice_path(
+        OLLAMA_HOST, LLM_MODEL,
+        OLLAMA_HOST, EMBED_MODEL, PGVECTOR_CONN_STRING, DATABASE_URL,
+        str(path), TIMEOUTS,
+        top_k=top_k
+    )
 
     print()
     print(report)
 
 
 def main_menu():
-    print("=" * 60)
-    print("  Incoming Invoices Automation — главное меню")
-    print("=" * 60)
-
     while True:
         print("\nДоступные команды:")
         print("  1. models_test       — проверить работу LLM и эмбеддера")
@@ -267,7 +257,7 @@ def main_menu():
         print("  3. process_pdf       — извлечь атрибуты из одного PDF")
         print("  4. ingest_demo       — инжест long_contract + long_scan")
         print("  5. ingest_folder     — инжест всех PDF из папки")
-        print("  6. search_invoice    — гибридный поиск по чеку")
+        print("  6. search_invoice    — гибридный поиск по чеку (LangChain retriever)")
         print("  7. verify_invoice    — сверка чека с базой договоров (вердикт LLM)")
         print("  0. exit              — выход")
 

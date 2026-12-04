@@ -3,6 +3,7 @@ from typing import List
 
 import httpx
 import psycopg
+from langchain_core.documents import Document
 
 from src.models.domain import Invoice
 from src.ocr.PDF_detector import detect_pdf_type
@@ -10,8 +11,12 @@ from src.ocr.native_extractor import extract_text_native
 from src.ocr.scan_extractor import extract_text_scan
 from src.ocr.extracted_page import get_full_text
 from src.ocr.invoice_parser import parse_invoice
-from src.rag.searcher import hybrid_search, SearchResult
 from src.rag.prompt_builder import build_verification_prompt
+from src.rag.retriever import (
+    get_embeddings,
+    build_hybrid_retriever,
+    group_by_contract_docs,
+)
 
 
 VERIFICATION_SCHEMA = {
@@ -24,14 +29,6 @@ VERIFICATION_SCHEMA = {
     "required": ["is_valid", "reason", "matched_contract_number"],
     "additionalProperties": False,
 }
-
-
-def group_by_contract(results: List[SearchResult]) -> List[SearchResult]:
-    best = {}
-    for res in results:
-        if res.contract_number not in best or res.score > best[res.contract_number].score:
-            best[res.contract_number] = res
-    return sorted(best.values(), key=lambda r: r.score, reverse=True)
 
 
 def _call_verification_llm(
@@ -66,9 +63,22 @@ def _call_verification_llm(
 
         except (json.JSONDecodeError, ValueError, KeyError) as e:
             if attempt == max_retries:
-                raise ValueError(f"Не удалось получить вердикт после {max_retries + 1} попыток: {e}")
+                raise ValueError(
+                    f"Не удалось получить вердикт после {max_retries + 1} попыток: {e}"
+                )
 
     raise ValueError("Неожиданная ошибка")
+
+
+def _format_docs_block(matched: List[Document]) -> List[str]:
+    lines = ["Похожие договоры (контекст):"]
+    if not matched:
+        lines.append("  (нет)")
+    for i, doc in enumerate(matched, start=1):
+        m = doc.metadata
+        lines.append(f"  {i}. Договор №{m['contract_number']}, стр. {m['page']}")
+        lines.append(f"     Цитата: {doc.page_content[:150]}...")
+    return lines
 
 
 def verify_invoice(
@@ -76,7 +86,8 @@ def verify_invoice(
     llm_model: str,
     embed_host: str,
     embed_model: str,
-    conn: psycopg.Connection,
+    conn_string: str,
+    db_url: str,
     invoice: Invoice,
     timeouts: httpx.Timeout,
     top_k: int = 5,
@@ -90,13 +101,12 @@ def verify_invoice(
             "Причина: не удалось извлечь атрибуты счёта, сверка невозможна"
         )
 
+    embeddings = get_embeddings(embed_host, embed_model)
+    retriever = build_hybrid_retriever(conn_string, db_url, embeddings, top_k=top_k)
+
     query = f"Договор с ИНН {invoice.inn} на сумму {invoice.total_amount} рублей"
-    chunks = hybrid_search(
-        embed_host, embed_model, conn,
-        query=query, timeouts=timeouts,
-        top_k=top_k,
-    )
-    matched = group_by_contract(chunks)
+    docs = retriever.invoke(query)#[:top_k]
+    matched = group_by_contract_docs(docs)
 
     prompt = build_verification_prompt(invoice, matched)
     decision = _call_verification_llm(llm_host, llm_model, prompt, timeouts)
@@ -105,12 +115,8 @@ def verify_invoice(
 
     lines = [f"ВЕРДИКТ: {verdict}", f"Номер счёта: {invoice.invoice_number}", f"ИНН: {invoice.inn}",
              f"Сумма: {invoice.total_amount}", f"Обоснование модели: {decision.get('reason', '')}",
-             f"Сверен с договором: {decision.get('matched_contract_number') or 'не найден'}",
-             "Похожие договоры (контекст):"]
-    if not matched:
-        lines.append("  (нет)")
-    for i, m in enumerate(matched, start=1):
-        lines.append(f"  {i}. Договор №{m.contract_number} (score={m.score:.4f})")
+             f"Сверен с договором: {decision.get('matched_contract_number') or 'не найден'}"]
+    lines += _format_docs_block(matched)
 
     return "\n".join(lines)
 
@@ -120,7 +126,8 @@ def verify_invoice_path(
     llm_model: str,
     embed_host: str,
     embed_model: str,
-    conn: psycopg.Connection,
+    conn_string: str,
+    db_url: str,
     invoice_path: str,
     timeouts: httpx.Timeout,
     top_k: int = 5,
@@ -136,6 +143,6 @@ def verify_invoice_path(
     invoice = parse_invoice(llm_host, llm_model, text, timeouts)
 
     return verify_invoice(
-        llm_host, llm_model, embed_host, embed_model,
-        conn, invoice, timeouts, top_k=top_k,
+        llm_host, llm_model, embed_host, embed_model, conn_string, db_url,
+        invoice, timeouts, top_k=top_k,
     )
