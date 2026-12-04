@@ -58,7 +58,7 @@ services:
     ports:
       - "8000:8000"
     environment:
-      DATABASE_URL: postgresql+asyncpg://user_y:1234@postgres:5433/invoices_rag
+      DATABASE_URL: postgresql+asyncpg://user_y:1234@postgres:5432/invoices_rag
       OLLAMA_HOST: http://ollama:11434
       LLM_MODEL: qwen3.5:9b
       EMBEDDING_MODEL: bge-m3
